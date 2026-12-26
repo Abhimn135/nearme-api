@@ -1,0 +1,33 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: nearme-api
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/nearme}
+    username: ${SPRING_DATASOURCE_USERNAME:nearme}
+    password: ${SPRING_DATASOURCE_PASSWORD:nearme_dev_password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Schema is managed via schema.sql so PostGIS geography columns and GIST indexes stay intact
+      ddl-auto: none
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: UTC
+  sql:
+    init:
+      mode: always
+      continue-on-error: false
+
+app:
+  jwt:
+    # Default value is for local development only — override JWT_SECRET in production
+    secret: ${JWT_SECRET:nearme-local-dev-jwt-secret-change-in-production-0123456789}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,https://localhost,http://localhost,capacitor://localhost}
