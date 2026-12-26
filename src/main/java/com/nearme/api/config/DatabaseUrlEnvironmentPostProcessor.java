@@ -29,24 +29,30 @@ public class DatabaseUrlEnvironmentPostProcessor implements EnvironmentPostProce
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         String explicitSpringUrl = environment.getProperty("SPRING_DATASOURCE_URL");
-        String fallbackUrl = firstNonBlank(
-                environment.getProperty("DATABASE_URL_UNPOOLED"),
-                environment.getProperty("DATABASE_URL")
-        );
+        String unpooledUrl = environment.getProperty("DATABASE_URL_UNPOOLED");
+        String pooledUrl = environment.getProperty("DATABASE_URL");
 
         String candidate = null;
+        String sourceName = "default (localhost:5432)";
         if (isPresent(explicitSpringUrl)) {
-            candidate = explicitSpringUrl.trim();
-        } else if (isPresent(fallbackUrl)) {
-            candidate = fallbackUrl.trim();
+            candidate = sanitizeInput(explicitSpringUrl);
+            sourceName = "SPRING_DATASOURCE_URL";
+        } else if (isPresent(unpooledUrl)) {
+            candidate = sanitizeInput(unpooledUrl);
+            sourceName = "DATABASE_URL_UNPOOLED";
+        } else if (isPresent(pooledUrl)) {
+            candidate = sanitizeInput(pooledUrl);
+            sourceName = "DATABASE_URL";
         } else {
             String propertyUrl = environment.getProperty("spring.datasource.url");
             if (isPresent(propertyUrl) && propertyUrl.contains("channel_binding=")) {
-                candidate = propertyUrl.trim();
+                candidate = sanitizeInput(propertyUrl);
+                sourceName = "spring.datasource.url";
             }
         }
 
         if (!isPresent(candidate)) {
+            System.out.println("[NearMe] WARNING: Neither SPRING_DATASOURCE_URL nor DATABASE_URL is set; using localhost:5432/nearme");
             return;
         }
 
@@ -56,6 +62,7 @@ public class DatabaseUrlEnvironmentPostProcessor implements EnvironmentPostProce
             if (!cleaned.equals(candidate)) {
                 overrides.put("spring.datasource.url", cleaned);
             }
+            logTarget(sourceName, cleaned.substring("jdbc:".length()));
         } else if (candidate.startsWith("postgres://") || candidate.startsWith("postgresql://")) {
             ParsedPostgresUrl parsed = parsePostgresUri(candidate);
             overrides.put("spring.datasource.url", parsed.jdbcUrl());
@@ -65,12 +72,46 @@ public class DatabaseUrlEnvironmentPostProcessor implements EnvironmentPostProce
             if (isPresent(parsed.password())) {
                 overrides.put("spring.datasource.password", parsed.password());
             }
+            logTarget(sourceName, parsed.jdbcUrl().substring("jdbc:".length()));
+        } else {
+            System.out.println("[NearMe] WARNING: Unrecognized database URL scheme from " + sourceName + " (expected jdbc:postgresql://, postgresql://, or postgres://)");
         }
 
         if (!overrides.isEmpty()) {
             environment.getPropertySources().addFirst(
                     new MapPropertySource(PROPERTY_SOURCE_NAME, overrides)
             );
+        }
+    }
+
+    static String sanitizeInput(String raw) {
+        String value = raw.trim();
+        if (value.startsWith("psql ")) {
+            value = value.substring(5).trim();
+        }
+        int eqIdx = value.indexOf('=');
+        if (eqIdx > 0) {
+            String prefix = value.substring(0, eqIdx).trim();
+            if (prefix.equals("DATABASE_URL") || prefix.equals("DATABASE_URL_UNPOOLED")
+                    || prefix.equals("SPRING_DATASOURCE_URL")) {
+                value = value.substring(eqIdx + 1).trim();
+            }
+        }
+        while ((value.startsWith("\"") && value.endsWith("\""))
+                || (value.startsWith("'") && value.endsWith("'"))) {
+            value = value.substring(1, value.length() - 1).trim();
+        }
+        return value;
+    }
+
+    private static void logTarget(String sourceName, String postgresUri) {
+        try {
+            URI uri = URI.create(postgresUri);
+            int port = uri.getPort() > 0 ? uri.getPort() : 5432;
+            System.out.println("[NearMe] Datasource configured from " + sourceName
+                    + " -> " + uri.getHost() + ":" + port + uri.getRawPath());
+        } catch (Exception ignored) {
+            System.out.println("[NearMe] Datasource configured from " + sourceName);
         }
     }
 
@@ -130,15 +171,6 @@ public class DatabaseUrlEnvironmentPostProcessor implements EnvironmentPostProce
 
     private static String urlDecode(String value) {
         return URLDecoder.decode(value, StandardCharsets.UTF_8);
-    }
-
-    private static String firstNonBlank(String... values) {
-        for (String v : values) {
-            if (isPresent(v)) {
-                return v;
-            }
-        }
-        return null;
     }
 
     private static boolean isPresent(String value) {

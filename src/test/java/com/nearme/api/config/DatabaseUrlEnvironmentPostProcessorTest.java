@@ -63,6 +63,23 @@ class DatabaseUrlEnvironmentPostProcessorTest {
     }
 
     @Test
+    void sanitizesQuotedAndPsqlPrefixedUrls() {
+        MockEnvironment env = new MockEnvironment().withProperty(
+                "DATABASE_URL",
+                "psql 'postgresql://owner:pw@ep-test.neon.tech/neondb?sslmode=require&channel_binding=require'"
+        );
+
+        processor.postProcessEnvironment(env, new SpringApplication());
+
+        assertEquals(
+                "jdbc:postgresql://ep-test.neon.tech:5432/neondb?sslmode=require",
+                env.getProperty("spring.datasource.url")
+        );
+        assertEquals("owner", env.getProperty("spring.datasource.username"));
+        assertEquals("pw", env.getProperty("spring.datasource.password"));
+    }
+
+    @Test
     void convertsPostgresSchemeInSpringDatasourceUrl() {
         MockEnvironment env = new MockEnvironment().withProperty(
                 "SPRING_DATASOURCE_URL",
